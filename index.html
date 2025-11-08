@@ -1,0 +1,549 @@
+import React, { useState, useEffect, useRef } from 'react';
+
+const PenaltyGame = () => {
+  const canvasRef = useRef(null);
+  const [gameState, setGameState] = useState('menu'); // menu, playing, goalAnimation, round-end, game-over
+  const [currentShooter, setCurrentShooter] = useState(1); // 1 o 2
+  const [roundNumber, setRoundNumber] = useState(1);
+  const [player1Goals, setPlayer1Goals] = useState(0);
+  const [player2Goals, setPlayer2Goals] = useState(0);
+  const [player1Misses, setPlayer1Misses] = useState(0);
+  const [player2Misses, setPlayer2Misses] = useState(0);
+  const [ballPosition, setBallPosition] = useState({ x: 200, y: 280 });
+  const [ballDirection, setBallDirection] = useState(null);
+  const [goalkeeperDirection, setGoalkeeperDirection] = useState(null);
+  const [animationFrame, setAnimationFrame] = useState(0);
+  const [resultMessage, setResultMessage] = useState('');
+  const [suddenDeath, setSuddenDeath] = useState(false);
+
+  const keysPressed = useRef({});
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      keysPressed.current[e.key.toLowerCase()] = true;
+      
+      if (gameState === 'menu' && e.key === ' ') {
+        startGame();
+      }
+      
+      if (gameState === 'playing' && animationFrame === 0) {
+        checkShot();
+      }
+    };
+
+    const handleKeyUp = (e) => {
+      keysPressed.current[e.key.toLowerCase()] = false;
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+    };
+  }, [gameState, animationFrame]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    drawGame(ctx);
+  }, [gameState, currentShooter, ballPosition, animationFrame, player1Goals, player2Goals, player1Misses, player2Misses]);
+
+  useEffect(() => {
+    if (animationFrame > 0 && animationFrame < 30) {
+      const timer = setTimeout(() => {
+        setAnimationFrame(animationFrame + 1);
+        animateBall();
+      }, 50);
+      return () => clearTimeout(timer);
+    } else if (animationFrame === 30) {
+      endPenalty();
+    }
+  }, [animationFrame]);
+
+  const startGame = () => {
+    setGameState('playing');
+    setCurrentShooter(1);
+    setRoundNumber(1);
+    setPlayer1Goals(0);
+    setPlayer2Goals(0);
+    setPlayer1Misses(0);
+    setPlayer2Misses(0);
+    setSuddenDeath(false);
+    resetPenalty();
+  };
+
+  const resetPenalty = () => {
+    setBallPosition({ x: 200, y: 280 });
+    setBallDirection(null);
+    setGoalkeeperDirection(null);
+    setAnimationFrame(0);
+    setResultMessage('');
+    keysPressed.current = {};
+  };
+
+  const checkShot = () => {
+    const keys = keysPressed.current;
+    let shotDirection = null;
+    let gkDirection = null;
+
+    // Detectar dirección del tiro y atajada
+    if (currentShooter === 1) {
+      // Jugador 1 patea con WASD
+      if (keys['w'] && !keys['a'] && !keys['d']) shotDirection = 'center';
+      else if (keys['a'] && !keys['s']) shotDirection = 'top-left';
+      else if (keys['d'] && !keys['s']) shotDirection = 'top-right';
+      else if (keys['a'] && keys['s']) shotDirection = 'bottom-left';
+      else if (keys['d'] && keys['s']) shotDirection = 'bottom-right';
+    } else {
+      // Jugador 2 patea con flechas
+      if (keys['arrowup'] && !keys['arrowleft'] && !keys['arrowright']) shotDirection = 'center';
+      else if (keys['arrowleft'] && !keys['arrowdown']) shotDirection = 'top-left';
+      else if (keys['arrowright'] && !keys['arrowdown']) shotDirection = 'top-right';
+      else if (keys['arrowleft'] && keys['arrowdown']) shotDirection = 'bottom-left';
+      else if (keys['arrowright'] && keys['arrowdown']) shotDirection = 'bottom-right';
+    }
+
+    // Detectar dirección del arquero (siempre escucha ambos controles)
+    // Jugador 2 ataja con flechas
+    if (keys['arrowup'] && !keys['arrowleft'] && !keys['arrowright']) gkDirection = 'center';
+    else if (keys['arrowleft'] && !keys['arrowdown']) gkDirection = 'top-left';
+    else if (keys['arrowright'] && !keys['arrowdown']) gkDirection = 'top-right';
+    else if (keys['arrowleft'] && keys['arrowdown']) gkDirection = 'bottom-left';
+    else if (keys['arrowright'] && keys['arrowdown']) gkDirection = 'bottom-right';
+    
+    // Jugador 1 ataja con WASD
+    if (keys['w'] && !keys['a'] && !keys['d']) gkDirection = 'center';
+    else if (keys['a'] && !keys['s']) gkDirection = 'top-left';
+    else if (keys['d'] && !keys['s']) gkDirection = 'top-right';
+    else if (keys['a'] && keys['s']) gkDirection = 'bottom-left';
+    else if (keys['d'] && keys['s']) gkDirection = 'bottom-right';
+
+    if (shotDirection) {
+      setBallDirection(shotDirection);
+      setGoalkeeperDirection(gkDirection);
+      setAnimationFrame(1);
+    }
+  };
+
+  const animateBall = () => {
+    const targets = {
+      'center': { x: 200, y: 120 },
+      'top-left': { x: 100, y: 100 },
+      'top-right': { x: 300, y: 100 },
+      'bottom-left': { x: 100, y: 180 },
+      'bottom-right': { x: 300, y: 180 }
+    };
+
+    const target = targets[ballDirection];
+    if (target) {
+      setBallPosition(prev => ({
+        x: prev.x + (target.x - 200) / 30,
+        y: prev.y + (target.y - 280) / 30
+      }));
+    }
+  };
+
+  const endPenalty = () => {
+    const isGoal = ballDirection !== goalkeeperDirection;
+    
+    if (isGoal) {
+      if (currentShooter === 1) {
+        setPlayer1Goals(player1Goals + 1);
+      } else {
+        setPlayer2Goals(player2Goals + 1);
+      }
+      setResultMessage('¡GOL!');
+    } else {
+      if (currentShooter === 1) {
+        setPlayer1Misses(player1Misses + 1);
+      } else {
+        setPlayer2Misses(player2Misses + 1);
+      }
+      setResultMessage('¡ATAJADO!');
+    }
+
+    setGameState('goalAnimation');
+    
+    setTimeout(() => {
+      // Verificar si el juego debe terminar
+      const totalRounds = suddenDeath ? roundNumber : 5;
+      
+      if (currentShooter === 2) {
+        // Fin de ronda completa
+        if (roundNumber >= totalRounds) {
+          if (suddenDeath) {
+            // En muerte súbita, verificar si hay diferencia
+            if (player1Goals !== player2Goals) {
+              setGameState('game-over');
+              return;
+            }
+          } else {
+            // Después de 5 rondas, verificar resultado
+            if (player1Goals === player2Goals) {
+              setSuddenDeath(true);
+              setRoundNumber(roundNumber + 1);
+            } else {
+              setGameState('game-over');
+              return;
+            }
+          }
+        } else {
+          setRoundNumber(roundNumber + 1);
+        }
+      }
+      
+      setCurrentShooter(currentShooter === 1 ? 2 : 1);
+      setGameState('playing');
+      resetPenalty();
+    }, 2000);
+  };
+
+  const drawGame = (ctx) => {
+    // Cielo
+    ctx.fillStyle = '#87CEEB';
+    ctx.fillRect(0, 0, 400, 60);
+    
+    // Césped oscuro (fondo)
+    ctx.fillStyle = '#2d5016';
+    ctx.fillRect(0, 60, 400, 180);
+    
+    // Césped claro (primer plano)
+    ctx.fillStyle = '#5ba332';
+    ctx.fillRect(0, 240, 400, 160);
+    
+    // Líneas del césped
+    ctx.fillStyle = '#4a8c2a';
+    for (let i = 250; i < 400; i += 30) {
+      ctx.fillRect(0, i, 400, 15);
+    }
+
+    // Graderías
+    drawStands(ctx);
+
+    // Arco con marco gris
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(50, 65, 300, 8); // Travesaño superior
+    ctx.fillRect(50, 65, 8, 155); // Poste izquierdo
+    ctx.fillRect(342, 65, 8, 155); // Poste derecho
+    ctx.fillRect(50, 212, 300, 8); // Base
+    
+    // Red del arco - estilo más realista
+    ctx.strokeStyle = '#e0e0e0';
+    ctx.lineWidth = 2;
+    // Verticales
+    for (let i = 65; i < 335; i += 20) {
+      ctx.beginPath();
+      ctx.moveTo(i, 73);
+      ctx.lineTo(i, 212);
+      ctx.stroke();
+    }
+    // Horizontales
+    for (let i = 73; i < 212; i += 15) {
+      ctx.beginPath();
+      ctx.moveTo(58, i);
+      ctx.lineTo(342, i);
+      ctx.stroke();
+    }
+
+    if (gameState === 'menu') {
+      drawMenu(ctx);
+    } else {
+      // Marcador
+      drawScoreboard(ctx);
+
+      // Jugadores
+      drawPlayers(ctx);
+
+      // Pelota estilo pixel art con hexágonos
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(ballPosition.x - 6, ballPosition.y - 6, 12, 12);
+      
+      // Pentágonos negros
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(ballPosition.x - 4, ballPosition.y - 5, 2, 2);
+      ctx.fillRect(ballPosition.x - 2, ballPosition.y - 6, 2, 2);
+      ctx.fillRect(ballPosition.x, ballPosition.y - 5, 2, 2);
+      ctx.fillRect(ballPosition.x + 2, ballPosition.y - 5, 2, 2);
+      
+      ctx.fillRect(ballPosition.x - 5, ballPosition.y, 2, 2);
+      ctx.fillRect(ballPosition.x + 3, ballPosition.y, 2, 2);
+      
+      ctx.fillRect(ballPosition.x - 4, ballPosition.y + 3, 2, 2);
+      ctx.fillRect(ballPosition.x - 2, ballPosition.y + 4, 2, 2);
+      ctx.fillRect(ballPosition.x, ballPosition.y + 3, 2, 2);
+      ctx.fillRect(ballPosition.x + 2, ballPosition.y + 3, 2, 2);
+
+      // Mensaje de resultado
+      if (resultMessage) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+        ctx.fillRect(100, 180, 200, 50);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 24px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(resultMessage, 200, 212);
+      }
+
+      // Instrucciones
+      if (animationFrame === 0) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+        ctx.fillRect(0, 350, 400, 50);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '12px monospace';
+        ctx.textAlign = 'center';
+        if (currentShooter === 1) {
+          ctx.fillText('JUGADOR 1: WASD para patear', 200, 370);
+          ctx.fillText('JUGADOR 2: Flechas para atajar', 200, 385);
+        } else {
+          ctx.fillText('JUGADOR 2: Flechas para patear', 200, 370);
+          ctx.fillText('JUGADOR 1: WASD para atajar', 200, 385);
+        }
+      }
+    }
+
+    if (gameState === 'game-over') {
+      drawGameOver(ctx);
+    }
+  };
+
+  const drawStands = (ctx) => {
+    // Tribuna dividida en dos colores
+    const colors1 = ['#6fc8ff', '#ffffff', '#6fc8ff', '#ffffff'];
+    const colors2 = ['#ffd700', '#ffd700', '#ffd700', '#ffd700'];
+    
+    for (let i = 0; i < 20; i++) {
+      for (let j = 0; j < 4; j++) {
+        if (i < 10) {
+          ctx.fillStyle = colors1[j % colors1.length];
+        } else {
+          ctx.fillStyle = colors2[j % colors2.length];
+        }
+        ctx.fillRect(i * 20, j * 15, 20, 15);
+      }
+    }
+  };
+
+  const drawScoreboard = (ctx) => {
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(10, 240, 180, 50);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 14px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`P1: ${player1Goals}G ${player1Misses}F`, 20, 260);
+    ctx.fillText(`P2: ${player2Goals}G ${player2Misses}F`, 20, 280);
+    ctx.fillText(`Ronda: ${roundNumber}${suddenDeath ? ' (MS)' : ''}`, 210, 270);
+  };
+
+  const drawPlayers = (ctx) => {
+    if (currentShooter === 1) {
+      // Jugador 1 patea (celeste y blanco)
+      drawShooter(ctx, 200, 300, '#6fc8ff', '#ffffff', '#000000');
+      // Jugador 2 ataja (gris)
+      drawGoalkeeper(ctx, 200, 150, '#808080', '#000000');
+    } else {
+      // Jugador 2 patea (amarillo y azul)
+      drawShooter(ctx, 200, 300, '#ffd700', '#0000ff', '#ffffff');
+      // Jugador 1 ataja (verde)
+      drawGoalkeeper(ctx, 200, 150, '#39ff14', '#ffffff');
+    }
+  };
+
+  const drawShooter = (ctx, x, y, shirtColor, pantsColor, skinColor) => {
+    // Cabello negro
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(x - 8, y - 28, 16, 4);
+    ctx.fillRect(x - 10, y - 24, 4, 4);
+    ctx.fillRect(x + 6, y - 24, 4, 4);
+    
+    // Cara (piel)
+    ctx.fillStyle = skinColor;
+    ctx.fillRect(x - 6, y - 24, 12, 12);
+    
+    // Ojos
+    ctx.fillStyle = '#0066cc';
+    ctx.fillRect(x - 4, y - 20, 2, 3);
+    ctx.fillRect(x + 2, y - 20, 2, 3);
+    
+    // Cuello
+    ctx.fillStyle = skinColor;
+    ctx.fillRect(x - 3, y - 12, 6, 3);
+    
+    // Camiseta con rayas (si es celeste)
+    ctx.fillStyle = shirtColor;
+    ctx.fillRect(x - 10, y - 9, 20, 14);
+    
+    if (shirtColor === '#6fc8ff') {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x - 10, y - 9, 20, 3);
+      ctx.fillRect(x - 10, y + 1, 20, 3);
+    }
+    
+    // Cuello de la camiseta
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x - 3, y - 11, 6, 2);
+    
+    // Brazos
+    ctx.fillStyle = shirtColor;
+    ctx.fillRect(x - 14, y - 7, 4, 10);
+    ctx.fillRect(x + 10, y - 7, 4, 10);
+    
+    // Manos
+    ctx.fillStyle = skinColor;
+    ctx.fillRect(x - 14, y + 3, 4, 4);
+    ctx.fillRect(x + 10, y + 3, 4, 4);
+    
+    // Pantalón
+    ctx.fillStyle = pantsColor;
+    ctx.fillRect(x - 9, y + 5, 8, 12);
+    ctx.fillRect(x + 1, y + 5, 8, 12);
+    
+    // Medias
+    ctx.fillStyle = shirtColor;
+    ctx.fillRect(x - 9, y + 17, 8, 4);
+    ctx.fillRect(x + 1, y + 17, 8, 4);
+    
+    // Botines
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(x - 9, y + 21, 8, 4);
+    ctx.fillRect(x + 1, y + 21, 8, 4);
+  };
+
+  const drawGoalkeeper = (ctx, x, y, uniformColor, skinColor) => {
+    // Posición del arquero basada en la dirección
+    let gkX = x;
+    let gkY = y;
+    
+    if (goalkeeperDirection && animationFrame > 0) {
+      const positions = {
+        'center': { x: 0, y: -20 },
+        'top-left': { x: -80, y: -25 },
+        'top-right': { x: 80, y: -25 },
+        'bottom-left': { x: -80, y: 15 },
+        'bottom-right': { x: 80, y: 15 }
+      };
+      const offset = positions[goalkeeperDirection];
+      if (offset) {
+        gkX += offset.x * Math.min(animationFrame / 15, 1);
+        gkY += offset.y * Math.min(animationFrame / 15, 1);
+      }
+    }
+    
+    // Cabello
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(gkX - 8, gkY - 28, 16, 4);
+    ctx.fillRect(gkX - 10, gkY - 24, 4, 4);
+    ctx.fillRect(gkX + 6, gkY - 24, 4, 4);
+    
+    // Cara
+    ctx.fillStyle = skinColor;
+    ctx.fillRect(gkX - 6, gkY - 24, 12, 12);
+    
+    // Ojos
+    ctx.fillStyle = '#0066cc';
+    ctx.fillRect(gkX - 4, gkY - 20, 2, 3);
+    ctx.fillRect(gkX + 2, gkY - 20, 2, 3);
+    
+    // Cuello
+    ctx.fillStyle = skinColor;
+    ctx.fillRect(gkX - 3, gkY - 12, 6, 3);
+    
+    // Uniforme de arquero
+    ctx.fillStyle = uniformColor;
+    ctx.fillRect(gkX - 10, gkY - 9, 20, 14);
+    
+    // Cuello del uniforme
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(gkX - 3, gkY - 11, 6, 2);
+    
+    // Brazos extendidos
+    ctx.fillRect(gkX - 18, gkY - 7, 8, 6);
+    ctx.fillRect(gkX + 10, gkY - 7, 8, 6);
+    
+    // Guantes
+    ctx.fillStyle = '#ffff00';
+    ctx.fillRect(gkX - 18, gkY - 1, 8, 6);
+    ctx.fillRect(gkX + 10, gkY - 1, 8, 6);
+    
+    // Pantalón
+    ctx.fillStyle = uniformColor === '#39ff14' ? '#000000' : '#4a4a4a';
+    ctx.fillRect(gkX - 9, gkY + 5, 8, 12);
+    ctx.fillRect(gkX + 1, gkY + 5, 8, 12);
+    
+    // Medias
+    ctx.fillStyle = uniformColor;
+    ctx.fillRect(gkX - 9, gkY + 17, 8, 4);
+    ctx.fillRect(gkX + 1, gkY + 17, 8, 4);
+    
+    // Botines
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(gkX - 9, gkY + 21, 8, 4);
+    ctx.fillRect(gkX + 1, gkY + 21, 8, 4);
+  };
+
+  const drawMenu = (ctx) => {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
+    ctx.fillRect(50, 100, 300, 200);
+    
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 28px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('PENALES', 200, 140);
+    
+    ctx.font = '16px monospace';
+    ctx.fillText('Juego para 2 jugadores', 200, 180);
+    ctx.fillText('Presiona ESPACIO', 200, 220);
+    ctx.fillText('para comenzar', 200, 240);
+  };
+
+  const drawGameOver = (ctx) => {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.9)';
+    ctx.fillRect(50, 120, 300, 160);
+    
+    ctx.fillStyle = '#ffd700';
+    ctx.font = 'bold 24px monospace';
+    ctx.textAlign = 'center';
+    
+    const winner = player1Goals > player2Goals ? 'JUGADOR 1' : 'JUGADOR 2';
+    ctx.fillText('¡FIN DEL JUEGO!', 200, 160);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '20px monospace';
+    ctx.fillText(`Ganador: ${winner}`, 200, 200);
+    ctx.font = '16px monospace';
+    ctx.fillText(`${player1Goals} - ${player2Goals}`, 200, 230);
+    ctx.font = '14px monospace';
+    ctx.fillText('F5 para jugar de nuevo', 200, 260);
+  };
+
+  return (
+    <div className="flex flex-col items-center justify-center min-h-screen bg-gray-900 p-4">
+      <div className="mb-4 text-white text-center">
+        <h1 className="text-3xl font-bold mb-2">🥅 Penales Pixel Art ⚽</h1>
+        <p className="text-sm text-gray-400">Juego para 2 jugadores - 5 rondas (muerte súbita en caso de empate)</p>
+      </div>
+      <canvas
+        ref={canvasRef}
+        width={400}
+        height={400}
+        className="border-4 border-white shadow-2xl"
+        style={{ imageRendering: 'pixelated' }}
+      />
+      <div className="mt-4 text-white text-center max-w-md">
+        <div className="bg-gray-800 p-4 rounded-lg">
+          <h3 className="font-bold mb-2">Controles:</h3>
+          <div className="text-sm text-left">
+            <p><span className="font-semibold text-blue-400">Jugador 1:</span> WASD (camiseta celeste/verde)</p>
+            <p><span className="font-semibold text-yellow-400">Jugador 2:</span> Flechas (camiseta amarilla/gris)</p>
+            <p className="mt-2 text-xs text-gray-400">
+              W/↑: Centro | A/←: Izquierda arriba | D/→: Derecha arriba<br/>
+              A+S/←+↓: Izquierda abajo | D+S/→+↓: Derecha abajo
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default PenaltyGame;
